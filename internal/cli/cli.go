@@ -45,6 +45,8 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 		return runStatus(args[1:], stdout, stderr, opts)
 	case "migrate":
 		return runMigrate(args[1:], stdout, stderr, opts)
+	case "encrypt":
+		return runEncrypt(args[1:], stdout, stderr)
 	case "install-claude-code":
 		return runInstallSkill("claude-code", stdout, stderr)
 	case "install-codex":
@@ -132,6 +134,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  check               Check if secrets are ready")
 	fmt.Fprintln(w, "  status              Show current status")
 	fmt.Fprintln(w, "  migrate <env-file>  Migrate .env file to coffer")
+	fmt.Fprintln(w, "  encrypt             Encrypt stored secrets (key in macOS Keychain)")
 	fmt.Fprintln(w, "  install-claude-code Install/update Claude Code skill")
 	fmt.Fprintln(w, "  install-codex       Install/update Codex skill")
 	fmt.Fprintln(w)

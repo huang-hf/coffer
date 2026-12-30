@@ -25,6 +25,13 @@ func EnsureAgeKey(storeDir string) error {
 	if _, err := os.Stat(path); err == nil {
 		return ErrAgeKeyAlreadyExists
 	}
+	marked, err := usesKeychainKey(storeDir)
+	if err != nil {
+		return err
+	}
+	if marked {
+		return ErrAgeKeyAlreadyExists
+	}
 	return GenerateAgeKey(path)
 }
 
@@ -53,11 +60,20 @@ func GenerateAgeKey(path string) error {
 	return nil
 }
 
-// LoadAgeKey reads an age private key from path and returns the identity.
+// LoadAgeKey reads the age private key from path, or from the system keychain
+// when the store is marked as using it. It returns nil if there is no key.
 func LoadAgeKey(path string) (*age.X25519Identity, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
+			storeDir := filepath.Dir(path)
+			marked, err := usesKeychainKey(storeDir)
+			if err != nil {
+				return nil, err
+			}
+			if marked {
+				return loadIdentityFromKeychain(storeDir)
+			}
 			return nil, nil
 		}
 		return nil, fmt.Errorf("reading age key: %w", err)
