@@ -64,40 +64,26 @@ func (s *fileStore) Set(namespace, name string, value []byte) error {
 		return fmt.Errorf("creating namespace directory: %w", err)
 	}
 
-	var jsonData []byte
+	plainPath, encPath := s.getPaths(namespace, name)
 	if s.isEncrypted() {
-		// Marshal to JSON first, then encrypt
-		var err error
-		jsonData, err = json.Marshal(&fileData{Value: string(value)})
-		if err != nil {
-			return fmt.Errorf("marshaling secret: %w", err)
+		if err := s.writeEncrypted(encPath, value); err != nil {
+			return err
 		}
-	} else {
-		data := &fileData{Value: string(value)}
-		var err error
-		jsonData, err = json.Marshal(data)
-		if err != nil {
-			return fmt.Errorf("marshaling secret: %w", err)
+		// Do not leave a stale plaintext copy of an updated secret behind.
+		if err := os.Remove(plainPath); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("removing plaintext secret: %w", err)
 		}
+		return nil
 	}
 
-	if s.isEncrypted() {
-		encrypted, err := ageEncrypt(jsonData, s.ageKey)
-		if err != nil {
-			return fmt.Errorf("encrypting secret: %w", err)
-		}
-
-		_, path := s.getPaths(namespace, name)
-		if err := os.WriteFile(path, encrypted, 0600); err != nil {
-			return fmt.Errorf("writing encrypted secret: %w", err)
-		}
-	} else {
-		path, _ := s.getPaths(namespace, name)
-		if err := os.WriteFile(path, jsonData, 0600); err != nil {
-			return fmt.Errorf("writing secret: %w", err)
-		}
+	fmt.Fprintln(os.Stderr, "Warning: no encryption key configured; storing this secret in PLAINTEXT. Run 'coffer encrypt' (macOS) or 'coffer init' to enable encryption.")
+	jsonData, err := json.Marshal(&fileData{Value: string(value)})
+	if err != nil {
+		return fmt.Errorf("marshaling secret: %w", err)
 	}
-
+	if err := os.WriteFile(plainPath, jsonData, 0600); err != nil {
+		return fmt.Errorf("writing secret: %w", err)
+	}
 	return nil
 }
 
@@ -107,26 +93,11 @@ func (s *fileStore) Get(namespace, name string) ([]byte, error) {
 	plainPath, encPath := s.getPaths(namespace, name)
 
 	if s.isEncrypted() {
-		// Primary: read encrypted file
-		data, err := os.ReadFile(encPath)
-		if err != nil {
-			if !os.IsNotExist(err) {
-				return nil, fmt.Errorf("reading secret: %w", err)
-			}
-			// Fallback: try plaintext .json (legacy)
+		if _, err := os.Stat(encPath); os.IsNotExist(err) {
+			// Fallback: plaintext .json (legacy)
 			return s.getPlaintext(plainPath)
 		}
-
-		decrypted, err := ageDecrypt(data, s.ageKey)
-		if err != nil {
-			return nil, fmt.Errorf("decrypting secret: %w", err)
-		}
-
-		var fd fileData
-		if err := json.Unmarshal(decrypted, &fd); err != nil {
-			return nil, fmt.Errorf("parsing decrypted secret: %w", err)
-		}
-		return []byte(fd.Value), nil
+		return s.readEncrypted(encPath)
 	}
 
 	return s.getPlaintext(plainPath)
